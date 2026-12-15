@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Pre Atlas — system map</title>
+<title>pre-atlas — system map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 <style>
   :root {
@@ -126,6 +126,14 @@
   #wall-frame { width: 100%; height: 100%; border: 0; background: #15140f; display: block; }
   .panel-fullscreen .wall-body { height: calc(100vh - 80px) !important; }
   .panel-drawer .wall-body { height: calc(100vh - 80px) !important; }
+
+  /* Pane panel — HTML editor+preview as a dockable full-width row */
+  .panels-wall > [data-panel="pane"] { display: flex; flex-direction: column; }
+  .pane-body { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; height: 56vh; min-height: 360px; }
+  #pane-frame { width: 100%; height: 100%; border: 0; background: #E6EBF0; display: block; }
+  @media (prefers-color-scheme: dark) { #pane-frame { background: #141922; } }
+  .panel-fullscreen .pane-body { height: calc(100vh - 80px) !important; }
+  .panel-drawer .pane-body { height: calc(100vh - 80px) !important; }
 
   /* Snap-layout popover — hover the ⛶ on any panel head */
   .snap-popover { position: fixed; background: var(--panel); border: 1px solid var(--border-2); border-radius: 8px; padding: 10px; box-shadow: 0 10px 28px rgba(0,0,0,0.3); z-index: 200; display: none; min-width: 280px; max-width: 320px; }
@@ -352,7 +360,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1>Pre Atlas — system map</h1>
+    <h1>pre-atlas — system map</h1>
     <div class="meta" id="meta-line">…</div>
   </header>
 
@@ -370,6 +378,7 @@
       <button onclick="relayoutGraph()">re-layout</button>
       <button class="layouts-btn" id="layouts-btn" data-panel-target="all">layouts ▾</button>
       <button onclick="toggleWall()" title="Monitor wall — every UI tiled live">⊞ wall</button>
+      <button onclick="togglePane()" title="Pane — HTML editor + live preview">⊞ pane</button>
     </div>
   </nav>
 
@@ -564,6 +573,21 @@
         </div>
         <div class="wall-body">
           <iframe id="wall-frame" title="monitor wall"></iframe>
+        </div>
+      </div>
+      <div data-panel="pane" class="panel-closed">
+        <div class="panel-head">
+          <span class="title">pane</span>
+          <span>HTML editor + live preview · select a service to load its HTML files</span>
+          <span class="panel-actions" data-panel-actions="pane">
+            <button class="panel-act-btn" data-act="min" title="Minimize">−</button>
+            <button class="panel-act-btn" data-act="max" title="Maximize (Esc)">⛶</button>
+            <button class="panel-act-btn" data-act="drawer" title="Open as drawer">▢</button>
+            <button class="panel-act-btn" data-act="close" title="Close (restorable)">×</button>
+          </span>
+        </div>
+        <div class="pane-body">
+          <iframe id="pane-frame" title="Pane HTML editor" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-same-origin"></iframe>
         </div>
       </div>
     </div>
@@ -1321,6 +1345,7 @@ function handleContextAction(act) {
   else if (act === 'copy-id') { navigator.clipboard && navigator.clipboard.writeText(id); }
   else if (act === 'start' || act === 'stop' || act === 'restart') { runServiceAction(act, id); }
   else if (act === 'monitor') { openMonitor(id); }
+  else if (act === 'pane') { openPaneForService(id); }
   else if (act === 'open-editor') {
     const s = SERVICES.find(x => x.name === id);
     if (s) {
@@ -1606,7 +1631,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && maximizedPanel) { restorePanel(); e.stopPropagation(); }
 });
 
-const PANEL_LABELS = { graph: 'graph', detail: 'details', tree: 'tree', list: 'list', wall: 'wall' };
+const PANEL_LABELS = { graph: 'graph', detail: 'details', tree: 'tree', list: 'list', wall: 'wall', pane: 'pane' };
 
 function panelNode(key) { return document.querySelector('[data-panel="' + key + '"]'); }
 
@@ -1680,7 +1705,7 @@ function updateRestoreBar() {
   const bar = document.getElementById('panel-restore-bar');
   if (!bar) return;
   bar.innerHTML = '';
-  ['graph', 'detail', 'tree', 'list', 'wall'].forEach(key => {
+  ['graph', 'detail', 'tree', 'list', 'wall', 'pane'].forEach(key => {
     const n = panelNode(key);
     if (!n) return;
     if (n.classList.contains('panel-closed') || n.classList.contains('panel-minimized')) {
@@ -1783,6 +1808,67 @@ function openMonitor(id) {
   const n = panelNode('wall');
   if (n) n.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   wallHighlight(id);
+}
+
+// ===== Pane panel — HTML editor+preview as a dockable row =====
+function paneUrl() {
+  return location.protocol.startsWith('http')
+    ? new URL('pane.html', location.href).href
+    : 'file://' + location.pathname.replace(/[^/]*$/, '') + 'pane.html';
+}
+function ensurePaneLoaded() {
+  const f = document.getElementById('pane-frame');
+  if (f && !f.src) f.src = paneUrl();
+}
+function paneIsOpen() {
+  const n = panelNode('pane');
+  return !!n && !n.classList.contains('panel-closed') && !n.classList.contains('panel-minimized');
+}
+function togglePane() {
+  const n = panelNode('pane');
+  if (!n) return;
+  if (paneIsOpen()) {
+    closePanel('pane');
+  } else {
+    ensurePaneLoaded();
+    restorePanelToNormal('pane');
+    n.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+function loadHtmlInPane(html) {
+  ensurePaneLoaded();
+  if (!paneIsOpen()) restorePanelToNormal('pane');
+  const f = document.getElementById('pane-frame');
+  if (!f) return;
+  const tryLoad = () => {
+    try {
+      const src = f.contentDocument && f.contentDocument.getElementById('src');
+      if (src) {
+        src.value = html;
+        src.dispatchEvent(new Event('input'));
+        const run = f.contentDocument.getElementById('bRun');
+        if (run) run.click();
+      }
+    } catch (e) {}
+  };
+  if (f.src) tryLoad();
+  else f.addEventListener('load', tryLoad, { once: true });
+}
+function openPaneForService(id) {
+  const svc = SERVICES.find(s => s.name === id);
+  if (!svc) return;
+  const htmlEntries = (svc.entry_points || []).filter(e =>
+    e.endsWith('.html') || e.endsWith('.htm')
+  );
+  if (htmlEntries.length === 0) return;
+  const entry = htmlEntries[0];
+  const url = location.protocol.startsWith('http')
+    ? '/' + svc.path + '/' + entry
+    : null;
+  if (!url) return;
+  fetch(url).then(r => r.ok ? r.text() : null).then(html => {
+    if (html) loadHtmlInPane(html);
+  }).catch(() => {});
 }
 
 // ===== Wall <-> graph selection sync (brick 2) =====
@@ -2141,6 +2227,7 @@ function setSelection(id, source) {
   if (source !== 'list')  listHighlight(id);
   if (source !== 'tree')  treeHighlight(id);
   if (source !== 'wall')  wallHighlight(id);
+  if (paneIsOpen() && id) openPaneForService(id);
   if (source !== 'url') syncURL();
   // Iframe preview sync — feed the selected service into the preview tab so
   // switching to "preview" always shows the latest selection.
@@ -2387,6 +2474,7 @@ function renderServiceGraph() {
       }
     }
     if (svc) actionItems.push({ label: '⊞ open monitor', act: 'monitor' });
+    if (svc) actionItems.push({ label: '⊞ open in pane', act: 'pane' });
     if (actionItems.length) actionItems.push('-');
     showContextMenu([
       ...actionItems,
@@ -2501,6 +2589,8 @@ async function drillInto(svcName) {
     ctxTargetId = evt.target.data('id');
     const oe = evt.originalEvent || {};
     showContextMenu([
+      { label: '⊞ open in pane', act: 'pane' },
+      '-',
       { label: 'select', act: 'select' },
       { label: 'focus 1 hop', act: 'focus1' },
       { label: 'focus 2 hops', act: 'focus2' },
